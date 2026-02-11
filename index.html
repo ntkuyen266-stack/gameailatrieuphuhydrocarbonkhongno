@@ -1,0 +1,666 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import { 
+  Users, 
+  User, 
+  Clock, 
+  Gift, 
+  Phone, 
+  BarChart3, 
+  BrainCircuit, 
+  Trophy, 
+  RotateCcw,
+  Zap,
+  CheckCircle2,
+  XCircle,
+  AlertCircle,
+  Home,
+  ChevronRight,
+  GraduationCap,
+  Sparkles,
+  Flame,
+  ShieldCheck,
+  Medal
+} from 'lucide-react';
+
+// --- DỮ LIỆU CÂU HỎI ---
+const QUESTIONS = [
+  {
+    question: "Chất nào sau đây là thành phần chính của 'khí đá' dùng để giấm chín trái cây?",
+    options: ["Ethylene", "Methane", "Acetylene", "Propylene"],
+    correct: 2,
+    level: "Khởi động"
+  },
+  {
+    question: "Số liên kết pi (π) và liên kết sigma (σ) trong một phân tử Acetylene (C2H2) lần lượt là?",
+    options: ["2π và 3σ", "1π và 2σ", "3π và 2σ", "2π và 2σ"],
+    correct: 0,
+    level: "Dễ"
+  },
+  {
+    question: "Phản ứng cộng nước vào Ethylene (xúc tác H2SO4 loãng, t°) sinh ra sản phẩm là?",
+    options: ["Ethanol", "Ethanal", "Ethane", "Ethylene glycol"],
+    correct: 0,
+    level: "Trung bình"
+  },
+  {
+    question: "Quy tắc Markovnikov áp dụng cho phản ứng cộng HX vào alkene nào sau đây?",
+    options: ["Ethylene", "But-2-ene", "Propylene", "But-2-yne"],
+    correct: 2,
+    level: "Trung bình"
+  },
+  {
+    question: "Sản phẩm của phản ứng trùng hợp Ethylene được gọi là gì?",
+    options: ["Nhựa PP", "Nhựa PVC", "Nhựa PE", "Cao su Buna"],
+    correct: 2,
+    level: "Trung bình"
+  },
+  {
+    question: "Chất nào làm mất màu dung dịch thuốc tím KMnO4 ở điều kiện thường?",
+    options: ["Propane", "Ethylene", "Benzene", "Methane"],
+    correct: 1,
+    level: "Khá"
+  },
+  {
+    question: "Khi cho Acetylene tác dụng với dung dịch AgNO3/NH3, hiện tượng xảy ra là?",
+    options: ["Có khí thoát ra", "Dung dịch mất màu", "Kết tủa vàng nhạt", "Kết tủa trắng"],
+    correct: 2,
+    level: "Khó"
+  },
+  {
+    question: "Đồng phân hình học (cis-trans) chỉ xuất hiện ở những alkene có đặc điểm gì?",
+    options: ["Mạch thẳng", "Có liên kết ba", "Mỗi C của nối đôi liên kết với 2 nhóm khác nhau", "Có từ 4 carbon trở lên"],
+    correct: 2,
+    level: "Khó"
+  },
+  {
+    question: "Để tinh chế ethylene có lẫn acetylene, người ta dẫn hỗn hợp khí qua dung dịch nào?",
+    options: ["Nước Bromine dư", "Dung dịch AgNO3/NH3 dư", "Dung dịch KMnO4", "Dung dịch NaOH"],
+    correct: 1,
+    level: "Cực khó"
+  },
+  {
+    question: "[CÂU HỎI VÀNG] Đốt cháy hoàn toàn 1 mol Alkyne X thu được số mol CO2 lớn hơn số mol H2O là 1 mol. X là?",
+    options: ["C2H2", "C3H4", "C4H6", "Mọi Alkyne đều thỏa mãn"],
+    correct: 3,
+    level: "Vô địch",
+    isGolden: true
+  }
+];
+
+const App = () => {
+  // Trạng thái điều hướng chính
+  const [gameState, setGameState] = useState('LANDING'); // LANDING, INFO, PLAYING, RESULT
+  const [mode, setMode] = useState(null); // 'SOLO', 'VERSUS'
+  
+  // Thông tin người chơi (Chỉ dùng cho SOLO)
+  const [player, setPlayer] = useState({ name: '', class: '' });
+  
+  // Trạng thái Game
+  const [currentIdx, setCurrentIdx] = useState(0);
+  const [timer, setTimer] = useState(10);
+  const [scores, setScores] = useState({ teamA: 0, teamB: 0, solo: 0 });
+  const [turn, setTurn] = useState('teamA'); // teamA hoặc teamB
+  const [selectedOption, setSelectedOption] = useState(null);
+  const [isRevealed, setIsRevealed] = useState(false);
+  
+  // Quyền trợ giúp
+  const [lifelines, setLifelines] = useState({
+    teamA: { fifty: true, audience: true, ai: true, gift: true },
+    teamB: { fifty: true, audience: true, ai: true, gift: true },
+    solo: { fifty: true, audience: true, ai: true, gift: true }
+  });
+  
+  // Trạng thái UI hỗ trợ
+  const [hiddenOptions, setHiddenOptions] = useState([]);
+  const [audienceResult, setAudienceResult] = useState(null);
+  const [aiThinking, setAiThinking] = useState(false);
+  const [showTurnAnnounce, setShowTurnAnnounce] = useState(false);
+
+  const currentQuestion = QUESTIONS[currentIdx];
+  const activeHelp = mode === 'VERSUS' ? lifelines[turn] : lifelines.solo;
+
+  // --- LOGIC ĐIỀU KHIỂN ---
+
+  const startSolo = () => {
+    setMode('SOLO');
+    setGameState('INFO');
+  };
+
+  const startVersus = () => {
+    setMode('VERSUS');
+    setGameState('PLAYING');
+    initGame();
+  };
+
+  const initGame = () => {
+    setCurrentIdx(0);
+    setScores({ teamA: 0, teamB: 0, solo: 0 });
+    setTurn('teamA');
+    resetRound();
+  };
+
+  const resetRound = () => {
+    setTimer(10);
+    setSelectedOption(null);
+    setIsRevealed(false);
+    setHiddenOptions([]);
+    setAudienceResult(null);
+    setAiThinking(false);
+  };
+
+  // Đếm ngược
+  useEffect(() => {
+    let interval;
+    if (gameState === 'PLAYING' && timer > 0 && !isRevealed && !aiThinking) {
+      interval = setInterval(() => setTimer(t => t - 1), 1000);
+    } else if (timer === 0 && !isRevealed && gameState === 'PLAYING') {
+      handleSelect(null);
+    }
+    return () => clearInterval(interval);
+  }, [timer, gameState, isRevealed, aiThinking]);
+
+  const handleSelect = (idx) => {
+    if (isRevealed) return;
+    setSelectedOption(idx);
+    setIsRevealed(true);
+
+    const isCorrect = idx === currentQuestion.correct;
+    const points = currentQuestion.isGolden ? 200 : 100;
+
+    if (isCorrect) {
+      setScores(prev => ({
+        ...prev,
+        [mode === 'VERSUS' ? turn : 'solo']: prev[mode === 'VERSUS' ? turn : 'solo'] + points
+      }));
+    }
+
+    setTimeout(() => {
+      if (currentIdx < QUESTIONS.length - 1) {
+        setCurrentIdx(prev => prev + 1);
+        if (mode === 'VERSUS') {
+          setTurn(turn === 'teamA' ? 'teamB' : 'teamA');
+          setShowTurnAnnounce(true);
+          setTimeout(() => setShowTurnAnnounce(false), 1500);
+        }
+        resetRound();
+      } else {
+        setGameState('RESULT');
+      }
+    }, 2000);
+  };
+
+  const useHelp = (type) => {
+    if (!activeHelp[type] || isRevealed) return;
+
+    if (type === 'fifty') {
+      const wrongs = currentQuestion.options
+        .map((_, i) => i)
+        .filter(i => i !== currentQuestion.correct);
+      const toHide = wrongs.sort(() => 0.5 - Math.random()).slice(0, 2);
+      setHiddenOptions(toHide);
+    } else if (type === 'audience') {
+      const results = [15, 10, 5, 5];
+      results[currentQuestion.correct] = 70;
+      setAudienceResult(results);
+    } else if (type === 'ai') {
+      setAiThinking(true);
+      setTimeout(() => setAiThinking(false), 2500);
+    } else if (type === 'gift') {
+      setTimer(prev => prev + 15);
+    }
+
+    setLifelines(prev => ({
+      ...prev,
+      [mode === 'VERSUS' ? turn : 'solo']: {
+        ...prev[mode === 'VERSUS' ? turn : 'solo'],
+        [type]: false
+      }
+    }));
+  };
+
+  const goHome = () => {
+    setGameState('LANDING');
+    setPlayer({ name: '', class: '' });
+    resetFull();
+  };
+
+  const resetFull = () => {
+    setCurrentIdx(0);
+    setScores({ teamA: 0, teamB: 0, solo: 0 });
+    setTurn('teamA');
+    setMode(null);
+    setLifelines({
+      teamA: { fifty: true, audience: true, ai: true, gift: true },
+      teamB: { fifty: true, audience: true, ai: true, gift: true },
+      solo: { fifty: true, audience: true, ai: true, gift: true }
+    });
+  };
+
+  // --- GIAO DIỆN ---
+
+  return (
+    <div className="min-h-screen bg-[#030712] text-slate-100 font-sans selection:bg-yellow-500/30 overflow-x-hidden relative">
+      
+      {/* Hiệu ứng nền sân khấu */}
+      <div className="fixed inset-0 pointer-events-none z-0">
+        <div className="absolute top-[-10%] left-[-10%] w-[50%] h-[50%] bg-blue-900/20 rounded-full blur-[120px]" />
+        <div className="absolute bottom-[-10%] right-[-10%] w-[50%] h-[50%] bg-amber-900/10 rounded-full blur-[120px]" />
+        <div className="absolute inset-0 bg-[linear-gradient(rgba(255,255,255,0.02)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.02)_1px,transparent_1px)] bg-[size:40px_40px]" />
+      </div>
+
+      <div className="relative z-10 max-w-5xl mx-auto px-4 py-6 md:py-8 min-h-screen flex flex-col">
+        
+        {/* THANH TIÊU ĐỀ */}
+        <header className="flex justify-between items-center mb-10 bg-white/5 backdrop-blur-xl border border-white/10 p-4 rounded-3xl shadow-2xl">
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 bg-gradient-to-tr from-amber-500 to-yellow-300 rounded-2xl shadow-lg shadow-yellow-500/20">
+              <BrainCircuit className="w-6 h-6 text-slate-900" />
+            </div>
+            <div>
+              <h1 className="text-xl font-black tracking-tighter uppercase italic leading-none">
+                AI <span className="text-amber-400">Triệu Phú</span>
+              </h1>
+              <span className="text-[10px] font-bold text-slate-500 tracking-[0.3em] uppercase">Hóa Học 11</span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-4">
+            {gameState !== 'LANDING' && (
+              <div className="hidden sm:block text-right">
+                <p className="text-xs font-bold text-slate-400">
+                  {mode === 'SOLO' ? (player.name || 'Người chơi') : 'Chế độ Đối kháng'}
+                </p>
+                <p className="text-[10px] text-amber-500 font-black uppercase tracking-widest">
+                  {mode === 'SOLO' ? player.class : 'Đội A vs Đội B'}
+                </p>
+              </div>
+            )}
+            <button 
+              onClick={goHome}
+              className="p-2.5 hover:bg-white/10 rounded-2xl transition-all group"
+            >
+              <Home className="w-5 h-5 text-slate-400 group-hover:text-white" />
+            </button>
+          </div>
+        </header>
+
+        {/* --- CÁC MÀN HÌNH CHÍNH --- */}
+
+        {gameState === 'LANDING' && (
+          <div className="flex-1 flex flex-col items-center justify-center animate-in fade-in slide-in-from-bottom-10 duration-700">
+            <div className="text-center mb-12 relative">
+              <div className="absolute -top-10 left-1/2 -translate-x-1/2 flex items-center gap-2 px-4 py-1 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-500 text-[10px] font-black tracking-widest uppercase">
+                <Sparkles className="w-3 h-3" /> Special Edition
+              </div>
+              <h2 className="text-6xl md:text-8xl font-black mb-6 italic tracking-tighter bg-gradient-to-b from-white via-slate-200 to-slate-500 bg-clip-text text-transparent">
+                CHINH PHỤC <br /> <span className="text-amber-400">HYDROCARBON</span>
+              </h2>
+              <p className="text-slate-400 text-lg max-w-lg mx-auto font-medium">
+                Alkene & Alkyne: Từ cấu tạo, tính chất đến ứng dụng thực tiễn.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-8 w-full max-w-3xl px-4">
+              <button 
+                onClick={startSolo}
+                className="group relative p-10 bg-white/5 border border-white/10 rounded-[2.5rem] hover:border-blue-500 hover:bg-blue-500/5 transition-all text-left overflow-hidden"
+              >
+                <div className="absolute -right-8 -bottom-8 opacity-5 group-hover:opacity-10 transition-all rotate-12 group-hover:rotate-0">
+                  <User className="w-48 h-48" />
+                </div>
+                <User className="w-12 h-12 text-blue-500 mb-6" />
+                <h3 className="text-3xl font-black mb-2 uppercase italic tracking-tight">Cá nhân</h3>
+                <p className="text-slate-500 text-sm font-medium">Tự mình vượt qua 10 câu hỏi để ghi danh vào bảng vàng.</p>
+              </button>
+
+              <button 
+                onClick={startVersus}
+                className="group relative p-10 bg-white/5 border border-white/10 rounded-[2.5rem] hover:border-amber-500 hover:bg-amber-500/5 transition-all text-left overflow-hidden"
+              >
+                <div className="absolute -right-8 -bottom-8 opacity-5 group-hover:opacity-10 transition-all -rotate-12 group-hover:rotate-0">
+                  <Users className="w-48 h-48" />
+                </div>
+                <Users className="w-12 h-12 text-amber-500 mb-6" />
+                <h3 className="text-3xl font-black mb-2 uppercase italic tracking-tight">Đối kháng</h3>
+                <p className="text-slate-500 text-sm font-medium">Đấu trí 2 đội cực căng thẳng. Vào thẳng trận đấu ngay.</p>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {gameState === 'INFO' && (
+          <div className="flex-1 flex flex-col items-center justify-center animate-in zoom-in duration-500">
+            <div className="bg-white/5 backdrop-blur-2xl border border-white/10 p-10 rounded-[3rem] w-full max-w-md shadow-2xl relative">
+              <div className="absolute -top-8 left-1/2 -translate-x-1/2 bg-blue-600 p-4 rounded-3xl shadow-xl">
+                <GraduationCap className="w-8 h-8 text-white" />
+              </div>
+              <h2 className="text-3xl font-black mb-8 text-center uppercase italic tracking-tight mt-4">Thông tin Sĩ tử</h2>
+              
+              <form onSubmit={(e) => { e.preventDefault(); if(player.name && player.class) setGameState('PLAYING'); resetRound(); }} className="space-y-6">
+                <div>
+                  <label className="text-[10px] font-black text-slate-500 uppercase tracking-[0.2em] mb-2 block ml-2">Họ và Tên</label>
+                  <input 
+                    required
+                    type="text" 
+                    placeholder="Nguyễn Văn A"
+                    className="w-full bg-slate-900/50 border-2 border-slate-800 rounded-2xl px-6 py-4 focus:border-blue-500 outline-none transition-all placeholder:text-slate-600 font-bold"
+                    value={player.name}
+                    onChange={(e) => setPlayer({...player, name: e.target.value})}
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] font-black text-slate-500 uppercase tracking-[0.2em] mb-2 block ml-2">Lớp</label>
+                  <input 
+                    required
+                    type="text" 
+                    placeholder="11A..."
+                    className="w-full bg-slate-900/50 border-2 border-slate-800 rounded-2xl px-6 py-4 focus:border-blue-500 outline-none transition-all placeholder:text-slate-600 font-bold"
+                    value={player.class}
+                    onChange={(e) => setPlayer({...player, class: e.target.value})}
+                  />
+                </div>
+                <button 
+                  type="submit"
+                  className="w-full bg-blue-600 hover:bg-blue-500 p-5 rounded-2xl font-black text-lg uppercase tracking-widest transition-all shadow-lg shadow-blue-600/20 flex items-center justify-center gap-2"
+                >
+                  Bắt đầu ngay <ChevronRight className="w-6 h-6" />
+                </button>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {gameState === 'PLAYING' && (
+          <div className="flex-1 flex flex-col animate-in fade-in slide-in-from-right-10 duration-500">
+            {/* Thanh tiến trình & Thông tin lượt chơi */}
+            <div className="flex justify-between items-end mb-8">
+              <div className="space-y-2">
+                <div className="flex items-center gap-2">
+                  <span className={`px-3 py-1 rounded-lg text-[10px] font-black uppercase tracking-tighter ${currentQuestion.isGolden ? 'bg-amber-500 text-black animate-bounce' : 'bg-slate-800 text-slate-400'}`}>
+                    {currentQuestion.isGolden ? '🌟 Câu Hỏi Vàng (X2)' : currentQuestion.level}
+                  </span>
+                  <div className="flex gap-1">
+                    {[...Array(10)].map((_, i) => (
+                      <div key={i} className={`w-3 h-1.5 rounded-full transition-all duration-500 ${i <= currentIdx ? (currentQuestion.isGolden ? 'bg-amber-400' : 'bg-blue-400') : 'bg-slate-800'}`} />
+                    ))}
+                  </div>
+                </div>
+                <h2 className="text-4xl md:text-5xl font-black text-white italic tracking-tighter">
+                  Câu {currentIdx + 1}<span className="text-slate-600 text-2xl font-bold ml-2">/ 10</span>
+                </h2>
+              </div>
+
+              <div className="flex flex-col items-end gap-3">
+                <div className={`relative w-20 h-20 flex items-center justify-center rounded-[2rem] border-4 rotate-3 shadow-2xl transition-all duration-300 ${timer <= 3 ? 'border-red-500 text-red-500 animate-pulse bg-red-500/10' : 'border-amber-500 text-amber-500 bg-amber-500/10'}`}>
+                  <Clock className="absolute -top-2 -right-2 w-6 h-6 bg-[#030712] p-1 rounded-full" />
+                  <span className="text-3xl font-black font-mono">{timer}</span>
+                </div>
+                {mode === 'VERSUS' && (
+                  <div className="flex gap-2">
+                    <div className={`px-4 py-1.5 rounded-full text-[10px] font-black uppercase transition-all border-2 ${turn === 'teamA' ? 'bg-blue-600 border-blue-400 text-white shadow-lg shadow-blue-600/30' : 'bg-slate-900 border-slate-800 text-slate-500'}`}>
+                      Đội A: {scores.teamA}
+                    </div>
+                    <div className={`px-4 py-1.5 rounded-full text-[10px] font-black uppercase transition-all border-2 ${turn === 'teamB' ? 'bg-amber-600 border-amber-400 text-white shadow-lg shadow-amber-600/30' : 'bg-slate-900 border-slate-800 text-slate-500'}`}>
+                      Đội B: {scores.teamB}
+                    </div>
+                  </div>
+                )}
+                {mode === 'SOLO' && (
+                  <div className="px-4 py-1.5 rounded-full bg-blue-600/20 border-2 border-blue-600 text-blue-400 text-[10px] font-black uppercase tracking-widest">
+                    Điểm: {scores.solo}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Khung Câu Hỏi */}
+            <div className="relative group mb-8">
+              <div className="absolute -inset-1 bg-gradient-to-r from-blue-600 to-amber-500 rounded-[3rem] blur opacity-20 group-hover:opacity-30 transition duration-1000"></div>
+              <div className="relative bg-white/5 backdrop-blur-md border border-white/10 p-10 md:p-14 rounded-[3rem] shadow-2xl text-center">
+                <p className="text-2xl md:text-4xl font-black leading-tight tracking-tight italic text-slate-100">
+                  "{currentQuestion.question}"
+                </p>
+              </div>
+            </div>
+
+            {/* Lưới Đáp Án */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5 mb-10">
+              {currentQuestion.options.map((option, idx) => {
+                const isSelected = selectedOption === idx;
+                const isCorrect = isRevealed && idx === currentQuestion.correct;
+                const isWrong = isRevealed && isSelected && idx !== currentQuestion.correct;
+                const isHidden = hiddenOptions.includes(idx);
+
+                return (
+                  <button
+                    key={idx}
+                    disabled={isRevealed || isHidden}
+                    onClick={() => handleSelect(idx)}
+                    className={`
+                      relative group p-6 rounded-[2rem] border-2 text-left transition-all duration-300 flex items-center gap-5 overflow-hidden
+                      ${isHidden ? 'opacity-0 scale-90 pointer-events-none' : 'opacity-100 scale-100'}
+                      ${isCorrect ? 'bg-green-500/20 border-green-500 shadow-[0_0_25px_rgba(34,197,94,0.3)]' :
+                        isWrong ? 'bg-red-500/20 border-red-500 shadow-[0_0_25px_rgba(239,68,68,0.3)]' :
+                        isSelected ? 'bg-blue-500/20 border-blue-500 animate-pulse' :
+                        'bg-white/5 border-white/10 hover:border-slate-500 hover:bg-white/10'}
+                    `}
+                  >
+                    <div className={`
+                      w-14 h-14 flex items-center justify-center rounded-2xl font-black text-2xl shrink-0 transition-all
+                      ${isCorrect ? 'bg-green-500 text-white' : 
+                        isWrong ? 'bg-red-500 text-white' : 
+                        isSelected ? 'bg-blue-500 text-white' : 
+                        'bg-slate-800 text-slate-500 group-hover:bg-slate-700 group-hover:text-slate-300'}
+                    `}>
+                      {String.fromCharCode(65 + idx)}
+                    </div>
+                    <span className="text-lg md:text-xl font-bold tracking-tight">{option}</span>
+                    
+                    {isCorrect && <CheckCircle2 className="absolute right-8 w-8 h-8 text-green-500 animate-bounce" />}
+                    {isWrong && <XCircle className="absolute right-8 w-8 h-8 text-red-500 animate-shake" />}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Chân trang: Quyền trợ giúp */}
+            <div className="mt-auto bg-white/5 backdrop-blur-xl border border-white/10 rounded-[2.5rem] p-5 flex justify-around items-center">
+               {[
+                 { id: 'fifty', icon: Zap, label: '50:50', color: 'text-yellow-400' },
+                 { id: 'audience', icon: BarChart3, label: 'Khán Giả', color: 'text-blue-400' },
+                 { id: 'ai', icon: Phone, label: 'Gọi AI', color: 'text-purple-400' },
+                 { id: 'gift', icon: Gift, label: 'Quà tặng', color: 'text-pink-400' }
+               ].map((h) => (
+                 <button
+                    key={h.id}
+                    onClick={() => useHelp(h.id)}
+                    disabled={!activeHelp[h.id] || isRevealed}
+                    className={`
+                      flex flex-col items-center gap-1.5 transition-all p-3 rounded-2xl
+                      ${activeHelp[h.id] ? 'hover:bg-white/10 active:scale-90 opacity-100' : 'opacity-20 grayscale cursor-not-allowed'}
+                    `}
+                 >
+                   <h.icon className={`w-7 h-7 ${h.color}`} />
+                   <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">{h.label}</span>
+                 </button>
+               ))}
+            </div>
+          </div>
+        )}
+
+        {gameState === 'RESULT' && (
+          <div className="flex-1 flex flex-col items-center justify-center animate-in zoom-in duration-700">
+            <div className="relative mb-10 group">
+              <div className="absolute inset-0 bg-amber-500 blur-3xl opacity-20 group-hover:opacity-40 rounded-full transition-all duration-1000" />
+              <div className="relative bg-slate-900 p-10 rounded-full border-4 border-amber-500 shadow-2xl">
+                <Trophy className="w-32 h-32 text-amber-500" />
+              </div>
+              <div className="absolute -bottom-4 -right-4 bg-blue-600 p-4 rounded-3xl animate-bounce shadow-xl">
+                 <Medal className="w-8 h-8 text-white" />
+              </div>
+            </div>
+
+            <h2 className="text-5xl font-black mb-2 uppercase italic tracking-tighter">Bảng Danh Dự</h2>
+            <p className="text-slate-500 font-bold mb-12 tracking-[0.4em] uppercase text-sm">Chemistry Master Challenge</p>
+
+            <div className="w-full max-w-4xl grid grid-cols-1 md:grid-cols-2 gap-8 mb-12 px-4">
+               {/* Thẻ người chơi chính */}
+               <div className="bg-white/5 backdrop-blur-xl border border-white/10 p-10 rounded-[3rem] text-center shadow-2xl relative overflow-hidden group">
+                  <div className="absolute top-0 right-0 p-4 opacity-5 group-hover:opacity-10 transition-opacity">
+                    <GraduationCap className="w-32 h-32" />
+                  </div>
+                  {mode === 'SOLO' ? (
+                    <>
+                      <p className="text-[10px] text-slate-500 font-black uppercase tracking-widest mb-2">Học sinh vinh danh</p>
+                      <p className="text-4xl font-black mb-1">{player.name || 'Vô danh'}</p>
+                      <p className="text-lg font-bold text-blue-500 uppercase tracking-widest mb-8">{player.class || 'Lớp học'}</p>
+                      <div className="h-px bg-white/10 w-full mb-8" />
+                      <div className="flex justify-center items-end gap-2">
+                        <span className="text-7xl font-black text-white">{scores.solo}</span>
+                        <span className="text-xl font-bold text-slate-600 mb-2">ĐIỂM</span>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <p className="text-[10px] text-slate-500 font-black uppercase tracking-widest mb-2">Đội chơi</p>
+                      <p className="text-5xl font-black mb-1 text-blue-500">ĐỘI A</p>
+                      <p className="text-sm font-bold text-slate-500 uppercase tracking-widest mb-8 italic">Team Alpha</p>
+                      <div className="h-px bg-white/10 w-full mb-8" />
+                      <div className="flex justify-center items-end gap-2">
+                        <span className="text-7xl font-black text-white">{scores.teamA}</span>
+                        <span className="text-xl font-bold text-slate-600 mb-2">ĐIỂM</span>
+                      </div>
+                    </>
+                  )}
+               </div>
+
+               {/* Thẻ kết quả phụ */}
+               <div className="bg-white/5 backdrop-blur-xl border border-white/10 p-10 rounded-[3rem] shadow-2xl flex flex-col items-center justify-center group relative overflow-hidden">
+                  {mode === 'VERSUS' ? (
+                    <>
+                      <div className="absolute top-0 right-0 p-4 opacity-5 group-hover:opacity-10 transition-opacity">
+                        <Users className="w-32 h-32" />
+                      </div>
+                      <p className="text-[10px] text-slate-500 font-black uppercase tracking-widest mb-2">Đội chơi</p>
+                      <p className="text-5xl font-black mb-1 text-amber-500">ĐỘI B</p>
+                      <p className="text-sm font-bold text-slate-500 uppercase tracking-widest mb-8 italic">Team Bravo</p>
+                      <div className="h-px bg-white/10 w-full mb-8" />
+                      <div className="flex justify-center items-end gap-2">
+                        <span className="text-7xl font-black text-white">{scores.teamB}</span>
+                        <span className="text-xl font-bold text-slate-600 mb-2">ĐIỂM</span>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="text-center">
+                       <Flame className="w-16 h-16 text-amber-500 mx-auto mb-6 animate-pulse" />
+                       <h4 className="text-2xl font-black mb-4 italic uppercase">Đánh giá Năng lực</h4>
+                       <p className="text-slate-400 font-medium mb-8 leading-relaxed">
+                         {scores.solo >= 1000 ? "Bạn thực sự là một thiên tài hóa học! Kiến thức về Alkene/Alkyne của bạn rất vững chắc." :
+                          scores.solo >= 700 ? "Làm tốt lắm! Bạn đã nắm vững các kiến thức trọng tâm. Hãy ôn tập thêm câu hỏi vận dụng cao." :
+                          "Bạn cần cố gắng nhiều hơn. Hãy đọc kỹ lại quy tắc Markovnikov và các phản ứng đặc trưng."}
+                       </p>
+                       <div className="inline-flex items-center gap-2 px-6 py-2 bg-amber-500/10 border border-amber-500/20 text-amber-500 rounded-2xl font-black text-xs uppercase tracking-widest">
+                         <ShieldCheck className="w-4 h-4" /> Chứng chỉ: {scores.solo >= 900 ? 'Loại Xuất Sắc' : scores.solo >= 600 ? 'Loại Khá' : 'Cần Cố Gắng'}
+                       </div>
+                    </div>
+                  )}
+               </div>
+            </div>
+
+            {mode === 'VERSUS' && (
+              <div className="mb-12 animate-in slide-in-from-top-4">
+                 <div className="px-12 py-4 bg-white text-slate-950 rounded-[2rem] font-black text-3xl italic uppercase shadow-[0_0_50px_rgba(255,255,255,0.2)]">
+                    {scores.teamA > scores.teamB ? 'Đội A chiến thắng!' : scores.teamB > scores.teamA ? 'Đội B chiến thắng!' : 'Kết quả: Hòa nhau!'}
+                 </div>
+              </div>
+            )}
+
+            <div className="flex flex-col sm:flex-row gap-5 w-full max-w-md px-4">
+              <button 
+                onClick={() => setGameState('MODE_SELECT')}
+                className="flex-1 p-6 bg-white text-slate-900 rounded-[2rem] font-black uppercase tracking-widest hover:scale-105 active:scale-95 transition-all flex items-center justify-center gap-3 shadow-2xl"
+              >
+                <RotateCcw className="w-6 h-6" /> Chơi lại
+              </button>
+              <button 
+                onClick={goHome}
+                className="flex-1 p-6 bg-slate-800 text-white rounded-[2rem] font-black uppercase tracking-widest hover:bg-slate-700 active:scale-95 transition-all flex items-center justify-center gap-3 border border-white/10"
+              >
+                <Home className="w-6 h-6" /> Trang chủ
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* --- MODALS & OVERLAYS --- */}
+
+        {/* Khán giả */}
+        {audienceResult && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-6 bg-slate-950/90 backdrop-blur-xl animate-in fade-in">
+             <div className="bg-[#030712] border border-white/10 p-10 rounded-[3rem] w-full max-w-sm shadow-2xl">
+                <div className="flex justify-center mb-8">
+                  <BarChart3 className="w-16 h-16 text-blue-500" />
+                </div>
+                <h3 className="text-2xl font-black text-center mb-10 italic uppercase tracking-tighter">Biểu đồ Ý kiến</h3>
+                <div className="flex items-end justify-between gap-4 h-56 mb-10 px-2">
+                   {audienceResult.map((val, i) => (
+                     <div key={i} className="flex-1 flex flex-col items-center gap-3 h-full justify-end">
+                        <div className="w-full bg-white/5 rounded-2xl relative overflow-hidden flex flex-col justify-end" style={{ height: '100%' }}>
+                           <div className="bg-gradient-to-t from-blue-600 to-cyan-400 w-full rounded-t-xl transition-all duration-1000 delay-300" style={{ height: `${val}%` }} />
+                           <span className="absolute top-2 left-1/2 -translate-x-1/2 text-[10px] font-black text-white">{val}%</span>
+                        </div>
+                        <span className="text-sm font-black text-slate-500">{String.fromCharCode(65 + i)}</span>
+                     </div>
+                   ))}
+                </div>
+                <button 
+                  onClick={() => setAudienceResult(null)}
+                  className="w-full py-5 bg-blue-600 hover:bg-blue-500 rounded-2xl font-black uppercase tracking-widest transition-all"
+                >
+                  Đã hiểu
+                </button>
+             </div>
+          </div>
+        )}
+
+        {/* AI Thinking */}
+        {aiThinking && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-6 bg-slate-950/95 backdrop-blur-2xl animate-in fade-in">
+             <div className="text-center max-w-md w-full">
+                <div className="relative mb-12 mx-auto w-32 h-32 flex items-center justify-center">
+                   <div className="absolute inset-0 border-4 border-purple-500/10 rounded-full animate-pulse" />
+                   <div className="absolute inset-0 border-4 border-t-purple-500 rounded-full animate-spin duration-700" />
+                   <BrainCircuit className="w-14 h-14 text-purple-400" />
+                </div>
+                <h3 className="text-4xl font-black italic mb-6 uppercase tracking-tighter text-white">AI Phân tích...</h3>
+                <p className="text-slate-400 font-medium mb-12 leading-relaxed">Đang truy vấn cơ sở dữ liệu hóa học hữu cơ về cơ chế phản ứng Alkene/Alkyne.</p>
+                <div className="bg-white/5 border border-purple-500/30 p-8 rounded-[2.5rem] text-left italic relative overflow-hidden">
+                   <div className="absolute top-0 left-0 w-1.5 h-full bg-purple-500" />
+                   <div className="flex items-center gap-2 text-purple-400 text-xs font-black uppercase mb-3">
+                     <AlertCircle className="w-4 h-4" /> AI Suggestion
+                   </div>
+                   <p className="text-slate-200 text-lg font-medium leading-relaxed">
+                     "Dựa trên các hằng số vật lý và lý thuyết liên kết hóa học, tôi chắc chắn đến 92% rằng đáp án <span className="text-purple-400 font-black">{String.fromCharCode(65 + currentQuestion.correct)}</span> là phương án đúng nhất cho câu hỏi này."
+                   </p>
+                </div>
+             </div>
+          </div>
+        )}
+
+        {/* Turn Announcement (VERSUS) */}
+        {showTurnAnnounce && (
+           <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/50 backdrop-blur-sm animate-in fade-in zoom-in duration-300">
+              <div className={`px-20 py-10 rounded-[3rem] border-4 shadow-2xl transform -rotate-2 ${turn === 'teamA' ? 'bg-blue-600 border-blue-400' : 'bg-amber-600 border-amber-400'}`}>
+                 <h3 className="text-6xl font-black italic text-white uppercase tracking-tighter">
+                   Lượt của {turn === 'teamA' ? 'Đội A' : 'Đội B'}
+                 </h3>
+              </div>
+           </div>
+        )}
+
+      </div>
+    </div>
+  );
+};
+
+export default App;
